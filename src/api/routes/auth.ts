@@ -1,6 +1,7 @@
 import { Router } from "express";
 import axios from "axios";
 import { OAuth2Client } from "google-auth-library";
+import { google } from "googleapis";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { env } from "../../config/env";
@@ -18,6 +19,8 @@ import { consumeAuthRateLimit, validatePasswordStrength } from "../../security/a
 import { hashPassword, verifyPassword } from "../../security/passwords";
 import { sendVerificationEmail } from "../../notifications/email";
 import { registerSchedulesForUser } from "../../scheduler/registerUserSchedules";
+import { buildHubspotAuthorizeUrl, connectHubspotAccount, getHubspotOAuthConfig } from "../../integrations/hubspotOAuth";
+import { withFallback } from "../../utils/timeouts";
 
 export const authRouter = Router();
 
@@ -275,12 +278,24 @@ authRouter.get("/google/callback", async (req, res) => {
     return;
   }
 
+  // Used to tell colleagues from clients. Not worth failing the connection over.
+  oauth2Client.setCredentials(credentials);
+  const userEmail = await withFallback(
+    async () => {
+      const profile = await google.gmail({ version: "v1", auth: oauth2Client }).users.getProfile({ userId: "me" });
+      return profile.data.emailAddress ?? null;
+    },
+    null,
+    "google-profile"
+  );
+
   await upsertIntegration({
     userId,
     provider: "google",
     accessToken: credentials.access_token,
     refreshToken: credentials.refresh_token ?? null,
-    expiresAt: credentials.expiry_date ? new Date(credentials.expiry_date) : null
+    expiresAt: credentials.expiry_date ? new Date(credentials.expiry_date) : null,
+    accountMeta: { userEmail }
   });
 
   const frontendBase = (env.FRONTEND_URL ?? env.BASE_URL ?? "").replace(/\/$/, "");
@@ -390,4 +405,59 @@ authRouter.get("/slack/callback", async (req, res) => {
     return;
   }
   res.json({ connected: true, provider: "slack" });
+});
+
+authRouter.get("/hubspot/start", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const userId = req.user!.id;
+  const user = await findAuthUserById(userId);
+  if (!user?.emailVerifiedAt) {
+    res.status(403).json({ error: "Verify your email before connecting integrations." });
+    return;
+  }
+  const config = getHubspotOAuthConfig();
+  if (!config) {
+    res.status(400).json({ error: "HubSpot OAuth env vars not configured" });
+    return;
+  }
+
+  const state = jwt.sign({ sub: userId, provider: "hubspot" }, env.JWT_SECRET, { expiresIn: "10m" });
+  res.json({ url: buildHubspotAuthorizeUrl(config, state) });
+});
+
+authRouter.get("/hubspot/callback", async (req, res) => {
+  const frontendBase = (env.FRONTEND_URL ?? env.BASE_URL ?? "").replace(/\/$/, "");
+  const settingsUrl = `${frontendBase}/dashboard/settings?provider=crm`;
+  // The settings page turns these codes into messages.
+  const fail = (code: "access_denied" | "not_configured" | "invalid_state" | "connection_failed") =>
+    res.redirect(`${settingsUrl}&connected=0&error=${code}`);
+
+  const config = getHubspotOAuthConfig();
+  if (!config) return fail("not_configured");
+  const code = String(req.query.code ?? "");
+  if (req.query.error || !code) return fail("access_denied");
+
+  let userId = "";
+  try {
+    const payload = jwt.verify(String(req.query.state ?? ""), env.JWT_SECRET) as { sub: string; provider: string };
+    if (payload.provider !== "hubspot" || !payload.sub) return fail("invalid_state");
+    userId = payload.sub;
+  } catch {
+    return fail("invalid_state");
+  }
+
+  try {
+    const account = await connectHubspotAccount(config, code);
+    await upsertIntegration({
+      userId,
+      provider: "crm",
+      accessToken: account.accessToken,
+      refreshToken: account.refreshToken,
+      expiresAt: account.expiresAt,
+      accountMeta: account.accountMeta
+    });
+  } catch (error) {
+    console.error("[auth] HubSpot connection failed:", error instanceof Error ? error.message : String(error));
+    return fail("connection_failed");
+  }
+  res.redirect(`${settingsUrl}&connected=1`);
 });

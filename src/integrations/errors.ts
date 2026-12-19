@@ -1,4 +1,4 @@
-type Provider = "google" | "slack";
+type Provider = "google" | "slack" | "crm";
 
 export function normalizeIntegrationError(provider: Provider, error: unknown): {
   message: string;
@@ -18,6 +18,16 @@ export function normalizeIntegrationError(provider: Provider, error: unknown): {
       return { message: "Google sync timed out. We will retry automatically.", requiresReconnect: false };
     }
     return { message: "Google sync failed. Please retry.", requiresReconnect: false };
+  }
+
+  if (provider === "crm") {
+    if (/invalid_grant|bad_refresh_token|invalid_client|expired_authentication|invalid_authentication|missing_scopes|\(401\)|\(403\)/.test(lower)) {
+      return { message: "HubSpot connection expired or lacks permissions. Reconnect HubSpot.", requiresReconnect: true };
+    }
+    if (/timeout|timed out|etimedout|econnreset|network|socket|fetch failed/.test(lower)) {
+      return { message: "HubSpot sync timed out. We will retry automatically.", requiresReconnect: false };
+    }
+    return { message: "HubSpot sync failed. Please retry.", requiresReconnect: false };
   }
 
   if (/invalid_auth|not_authed|token_revoked|token_expired|account_inactive|missing_scope/.test(lower)) {

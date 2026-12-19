@@ -39,6 +39,9 @@ const envSchema = z.object({
   SLACK_CLIENT_ID: z.string().optional(),
   SLACK_CLIENT_SECRET: z.string().optional(),
   SLACK_REDIRECT_URI: z.string().optional(),
+  HUBSPOT_CLIENT_ID: z.string().optional(),
+  HUBSPOT_CLIENT_SECRET: z.string().optional(),
+  HUBSPOT_REDIRECT_URI: z.string().optional(),
   ENABLE_NEWS_AGENT: envFlag(true),
   AWS_S3_BUCKET: z.string().optional(),
   AWS_REGION: z.string().default("us-east-1"),
@@ -80,6 +83,9 @@ if (parsed.data.NODE_ENV === "production") {
   }
   if (!parsed.data.SLACK_REDIRECT_URI || !isHttpsUrl(parsed.data.SLACK_REDIRECT_URI)) {
     throw new Error("Invalid environment configuration:\nSLACK_REDIRECT_URI must use https in production");
+  }
+  if (parsed.data.HUBSPOT_CLIENT_ID && !isHttpsUrl(parsed.data.HUBSPOT_REDIRECT_URI)) {
+    throw new Error("Invalid environment configuration:\nHUBSPOT_REDIRECT_URI must use https in production");
   }
   if (parsed.data.AUTH_DEV_LOG_VERIFICATION_LINK || parsed.data.AUTH_DEV_RETURN_VERIFICATION_TOKEN) {
     throw new Error("Invalid environment configuration:\nDisable AUTH_DEV_* flags in production");

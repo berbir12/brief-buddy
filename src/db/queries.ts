@@ -64,6 +64,7 @@ export interface IntegrationUpsertInput {
   accessToken: string;
   refreshToken?: string | null;
   expiresAt?: Date | null;
+  accountMeta?: object;
 }
 
 export interface IntegrationStatusRow {
@@ -474,13 +475,18 @@ export async function markItemsAlerted(userId: string, keys: string[]): Promise<
 
 export async function upsertIntegration(input: IntegrationUpsertInput): Promise<void> {
   await pool.query(
-    `INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, status, last_error, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'connected', NULL, NOW())
+    `INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, account_meta, status, last_error, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'connected', NULL, NOW())
      ON CONFLICT (user_id, provider)
      DO UPDATE
         SET access_token = EXCLUDED.access_token,
-            refresh_token = COALESCE(EXCLUDED.refresh_token, integrations.refresh_token),
+            -- Google leaves the refresh token out when it has not changed. For the others, none means none.
+            refresh_token = CASE
+              WHEN EXCLUDED.provider = 'google' THEN COALESCE(EXCLUDED.refresh_token, integrations.refresh_token)
+              ELSE EXCLUDED.refresh_token
+            END,
             expires_at = EXCLUDED.expires_at,
+            account_meta = EXCLUDED.account_meta,
             status = 'connected',
             last_error = NULL,
             updated_at = NOW()`,
@@ -490,7 +496,8 @@ export async function upsertIntegration(input: IntegrationUpsertInput): Promise<
       input.provider,
       input.accessToken,
       input.refreshToken ?? null,
-      input.expiresAt ?? null
+      input.expiresAt ?? null,
+      input.accountMeta ?? {}
     ]
   );
 }

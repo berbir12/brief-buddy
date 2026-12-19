@@ -1,0 +1,2 @@
+ALTER TABLE integrations
+  ADD COLUMN IF NOT EXISTS account_meta JSONB NOT NULL DEFAULT '{}';
