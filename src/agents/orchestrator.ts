@@ -23,9 +23,24 @@ import { deliverBriefingCall } from "../voice/callDelivery";
 import { BriefingPayload } from "../types/briefing";
 import { withFallback } from "../utils/timeouts";
 
+/** External calls, replaceable in tests. */
+const defaultDeps = {
+  fetchEmailInsights,
+  fetchCalendarEvents,
+  fetchSlackMessages,
+  fetchCrmDeals,
+  fetchIndustryNews,
+  extractAndStoreTasks,
+  writeBriefingScript,
+  synthesizeSpeech,
+  deliverBriefingCall
+};
+export type PipelineDeps = typeof defaultDeps;
+
 export async function runBriefingPipeline(
   userId: string,
-  mode: "morning" | "evening" | "weekly" | "alert" = "morning"
+  mode: "morning" | "evening" | "weekly" | "alert" = "morning",
+  deps: PipelineDeps = defaultDeps
 ): Promise<{ briefingId: string; script: string; audioUrl: string | null }> {
   if (mode === "alert") {
     const allowed = await canSendAlertNow(userId);
@@ -46,8 +61,8 @@ export async function runBriefingPipeline(
   // runs every 15 minutes for every user and must stop here when nothing new is urgent,
   // before the remaining fetches and the model calls.
   const [emails, crmDeals] = await Promise.all([
-    withFallback(() => fetchEmailInsights(userId), [], "email-agent"),
-    withFallback(() => fetchCrmDeals(userId), [], "crm-agent")
+    withFallback(() => deps.fetchEmailInsights(userId), [], "email-agent"),
+    withFallback(() => deps.fetchCrmDeals(userId), [], "crm-agent")
   ]);
 
   let newAlertKeys: string[] = [];
@@ -67,20 +82,20 @@ export async function runBriefingPipeline(
 
   const [calendar, slack, news] = await Promise.all([
     withFallback(
-      async () => fetchCalendarEvents(userId, mode === "evening" ? "evening" : "morning"),
+      async () => deps.fetchCalendarEvents(userId, mode === "evening" ? "evening" : "morning"),
       [],
       "calendar-agent"
     ),
-    withFallback(() => fetchSlackMessages(userId), [], "slack-agent"),
+    withFallback(() => deps.fetchSlackMessages(userId), [], "slack-agent"),
     env.ENABLE_NEWS_AGENT
-      ? withFallback(() => fetchIndustryNews(settings.newsKeywords, settings.newsFeeds), [], "news-agent")
+      ? withFallback(() => deps.fetchIndustryNews(settings.newsKeywords, settings.newsFeeds), [], "news-agent")
       : Promise.resolve([])
   ]);
 
   if (emails.length === 0) failures.push("Email source unavailable or empty.");
   if (calendar.length === 0) failures.push("Calendar source unavailable or empty.");
 
-  await withFallback(() => extractAndStoreTasks(userId, emails, slack), 0, "extract-and-store-tasks", 30_000);
+  await withFallback(() => deps.extractAndStoreTasks(userId, emails, slack), 0, "extract-and-store-tasks", 30_000);
 
   const scoredItems = scorePriorities({ emails, calendar, slack, crmDeals }, settings.dealValueThreshold, 3);
 
@@ -96,8 +111,8 @@ export async function runBriefingPipeline(
     failures
   };
 
-  const script = await writeBriefingScript(payload);
-  const audioUrl = await withFallback(() => synthesizeSpeech(script, profile?.elevenLabsVoiceId ?? undefined), null, "elevenlabs");
+  const script = await deps.writeBriefingScript(payload);
+  const audioUrl = await withFallback(() => deps.synthesizeSpeech(script, profile?.elevenLabsVoiceId ?? undefined), null, "elevenlabs");
 
   const briefingId = await saveBriefingRecord({
     userId,
@@ -105,11 +120,10 @@ export async function runBriefingPipeline(
     script,
     audioUrl: audioUrl ?? undefined
   });
-  await markItemsAlerted(userId, newAlertKeys);
 
   const topTasks = await getTopOpenTasks(userId, 3);
   if (profile?.phone) {
-    const delivery = await deliverBriefingCall(profile.phone, audioUrl, script, userId, briefingId, topTasks);
+    const delivery = await deps.deliverBriefingCall(profile.phone, audioUrl, script, userId, briefingId, topTasks);
     const detail =
       delivery.status === "sms-fallback"
         ? "Call delivery failed; transcript sent by SMS fallback."
@@ -123,6 +137,10 @@ export async function runBriefingPipeline(
       status: delivery.status,
       detail
     });
+    // Anything the user did not receive stays unmarked, so the next watcher run tries again.
+    if (delivery.status === "delivered" || delivery.status === "sms-fallback") {
+      await markItemsAlerted(userId, newAlertKeys);
+    }
   } else {
     await updateBriefingDeliveryStatus({
       briefingId,

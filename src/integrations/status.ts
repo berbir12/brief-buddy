@@ -6,6 +6,7 @@ export interface IntegrationStatusInputRow {
   expiresAt: Date | null;
   lastError: string | null;
   lastSyncedAt: Date | null;
+  hasRefreshToken: boolean;
 }
 
 export interface IntegrationStatusOutputRow {
@@ -37,7 +38,8 @@ export function buildIntegrationStatusRows(
       };
     }
 
-    const tokenExpired = Boolean(row.expiresAt && row.expiresAt.getTime() <= now);
+    // An expired access token is renewed on the next sync when there is a refresh token.
+    const tokenExpired = Boolean(!row.hasRefreshToken && row.expiresAt && row.expiresAt.getTime() <= now);
     const requiresReconnect = row.status === "reconnect_required" || tokenExpired;
     return {
       provider,

@@ -22,7 +22,8 @@ export async function writeBriefingScript(payload: BriefingPayload): Promise<str
       const script = await generateText({
         system: SYSTEM_PROMPT,
         prompt: JSON.stringify(payload),
-        timeoutMs: 45_000
+        timeoutMs: 45_000,
+        maxTokens: 800
       });
       return truncateToWordLimit(script, 250);
     },

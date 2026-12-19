@@ -44,7 +44,7 @@ Use `.env.example` as the source of truth. Do not commit real credentials.
 - `BASE_URL`, `FRONTEND_URL`
 - `SMTP_*`, `EMAIL_FROM` (for verification emails)
 - Provider credentials as needed: `GOOGLE_*`, `SLACK_*`, `TWILIO_*`, `ELEVENLABS_*`, `AWS_*`
-- `ANTHROPIC_API_KEY` to write briefings with Claude, or `OLLAMA_BASE_URL` / `OLLAMA_MODEL` for a local model
+- `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`, default `claude-haiku-5-5`) to write briefings with Claude, or `OLLAMA_BASE_URL` / `OLLAMA_MODEL` for a local model
 
 ### Production requirements
 

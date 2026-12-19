@@ -399,8 +399,10 @@ export async function getIntegrationsStatus(userId: string): Promise<Integration
     expires_at: Date | null;
     last_error: string | null;
     last_synced_at: Date | null;
+    has_refresh_token: boolean;
   }>(
-    `SELECT provider, status, expires_at, last_error, last_synced_at
+    `SELECT provider, status, expires_at, last_error, last_synced_at,
+            refresh_token IS NOT NULL AS has_refresh_token
      FROM integrations
      WHERE user_id = $1`,
     [userId]
@@ -411,7 +413,8 @@ export async function getIntegrationsStatus(userId: string): Promise<Integration
       status: row.status,
       expiresAt: row.expires_at,
       lastError: row.last_error,
-      lastSyncedAt: row.last_synced_at
+      lastSyncedAt: row.last_synced_at,
+      hasRefreshToken: row.has_refresh_token
     })),
     SUPPORTED_INTEGRATION_PROVIDERS
   );
@@ -426,6 +429,7 @@ export async function disconnectIntegration(userId: string, provider: (typeof SU
   return (result.rowCount ?? 0) > 0;
 }
 
+/** At most one alert an hour. Failed deliveries do not count, so the next watcher run retries them. */
 export async function canSendAlertNow(userId: string): Promise<boolean> {
   const result = await pool.query<{ can_send: boolean }>(
     `SELECT NOT EXISTS (
@@ -433,6 +437,7 @@ export async function canSendAlertNow(userId: string): Promise<boolean> {
        FROM briefings
        WHERE user_id = $1
          AND mode = 'alert'
+         AND delivery_status <> 'failed'
          AND created_at > NOW() - INTERVAL '1 hour'
      ) AS can_send`,
     [userId]

@@ -30,6 +30,7 @@ const envSchema = z.object({
   TWILIO_PHONE_NUMBER: z.string().optional(),
   // LLM providers: Claude when ANTHROPIC_API_KEY is set, otherwise Ollama.
   ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default("").transform((value) => value.trim() || "claude-haiku-5-5"),
   OLLAMA_BASE_URL: z.string().optional(), // e.g. http://localhost:11434
   OLLAMA_MODEL: z.string().optional(),    // e.g. llama3.2
   GOOGLE_CLIENT_ID: z.string().optional(),

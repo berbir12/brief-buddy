@@ -39,7 +39,8 @@ export async function extractActionItems(messages: string[], timeoutMs: number):
         today: new Date().toISOString().slice(0, 10),
         messages: messages.map((text, index) => ({ index, text }))
       }),
-      timeoutMs
+      timeoutMs,
+      maxTokens: 1000
     },
     extractionSchema
   );
