@@ -46,6 +46,8 @@ Use `.env.example` as the source of truth. Do not commit real credentials.
 - Provider credentials as needed: `GOOGLE_*`, `SLACK_*`, `HUBSPOT_*`, `TWILIO_*`, `ELEVENLABS_*`, `AWS_*`
 - `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`, default `claude-haiku-5-5`) to write briefings with Claude, or `OLLAMA_BASE_URL` / `OLLAMA_MODEL` for a local model
 - `INTERNAL_EMAIL_DOMAINS` (optional, comma-separated): your own company's domains, so colleagues are not matched to deals
+- `DEAL_STALE_DAYS` (default `7`): days without activity before a deal counts as going cold
+- `ENABLE_NEWS_AGENT` (default `false`): add industry news to briefings
 
 ### Production requirements
 
