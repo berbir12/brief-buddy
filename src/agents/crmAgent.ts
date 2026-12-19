@@ -1,6 +1,6 @@
 import { Client } from "@hubspot/api-client";
 import { CrmDeal } from "../types/briefing";
-import { getIntegrationToken } from "../integrations/tokens";
+import { getHubspotAccess } from "../integrations/tokens";
 import { withTimeout } from "../utils/timeouts";
 
 const STAGES = new Set(["proposal sent", "negotiation", "closing"]);
@@ -22,13 +22,13 @@ export function daysSince(values: Array<string | null | undefined>, now = Date.n
 }
 
 export async function fetchCrmDeals(userId: string): Promise<CrmDeal[]> {
-  const crmIntegration = await getIntegrationToken(userId, "crm");
-  if (!crmIntegration) return [];
+  const access = await getHubspotAccess(userId);
+  if (!access) return [];
 
   try {
     return await withTimeout(
       (async () => {
-        const client = new Client({ accessToken: crmIntegration.access_token });
+        const client = new Client({ accessToken: access.accessToken });
 
         const pipelineResponse = await client.crm.pipelines.pipelinesApi.getAll("deals");
         const stageMap = new Map<string, string>();

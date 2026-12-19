@@ -144,3 +144,6 @@ CREATE TABLE IF NOT EXISTS alerted_items (
   alerted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, item_key)
 );
+
+ALTER TABLE integrations
+  ADD COLUMN IF NOT EXISTS account_meta JSONB NOT NULL DEFAULT '{}';
