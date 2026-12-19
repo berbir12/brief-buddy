@@ -5,6 +5,12 @@ on:
     branches: ["main"]
   pull_request:
 
+# Modules validate their configuration on import. The unit tests never connect to these.
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/voicebrief
+  REDIS_URL: redis://localhost:6379
+  JWT_SECRET: ci-only-not-a-secret
+
 jobs:
   release_gate:
     name: Release gate

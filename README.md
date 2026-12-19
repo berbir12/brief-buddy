@@ -43,12 +43,14 @@ Use `.env.example` as the source of truth. Do not commit real credentials.
 - `JWT_SECRET`
 - `BASE_URL`, `FRONTEND_URL`
 - `SMTP_*`, `EMAIL_FROM` (for verification emails)
-- Provider credentials as needed: `GOOGLE_*`, `SLACK_*`, `TWILIO_*`, `ELEVENLABS_*`, `HUBSPOT_API_KEY`, `AWS_*`
+- Provider credentials as needed: `GOOGLE_*`, `SLACK_*`, `TWILIO_*`, `ELEVENLABS_*`, `AWS_*`
+- `ANTHROPIC_API_KEY` to write briefings with Claude, or `OLLAMA_BASE_URL` / `OLLAMA_MODEL` for a local model
 
 ### Production requirements
 
 - `JWT_SECRET` must be strong (not `change-me`)
 - `BASE_URL`, `FRONTEND_URL`, OAuth redirect URIs must be HTTPS
+- `ANTHROPIC_API_KEY` must be set (or `OLLAMA_BASE_URL`, if you host Ollama yourself)
 - `AUTH_DEV_RETURN_VERIFICATION_TOKEN=false`
 - `AUTH_DEV_LOG_VERIFICATION_LINK=false`
 - `AUTH_RATE_LIMIT_FAIL_OPEN=false` (recommended)

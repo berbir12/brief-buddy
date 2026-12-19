@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { z } from "zod";
+import { resolveLlmProvider } from "../llm/provider";
+import { envFlag } from "./envFlag";
 
 const envSchema = z.object({
   NODE_ENV: z.string().default("development"),
@@ -11,9 +13,9 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
   AUTH_RATE_LIMIT_MAX_ATTEMPTS: z.coerce.number().int().positive().default(12),
   AUTH_REGISTER_RATE_LIMIT_MAX_ATTEMPTS: z.coerce.number().int().positive().default(6),
-  AUTH_RATE_LIMIT_FAIL_OPEN: z.coerce.boolean().default(false),
-  AUTH_DEV_RETURN_VERIFICATION_TOKEN: z.coerce.boolean().default(false),
-  AUTH_DEV_LOG_VERIFICATION_LINK: z.coerce.boolean().default(false),
+  AUTH_RATE_LIMIT_FAIL_OPEN: envFlag(false),
+  AUTH_DEV_RETURN_VERIFICATION_TOKEN: envFlag(false),
+  AUTH_DEV_LOG_VERIFICATION_LINK: envFlag(false),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().optional(),
   SMTP_USER: z.string().optional(),
@@ -26,7 +28,8 @@ const envSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_PHONE_NUMBER: z.string().optional(),
-  // LLM providers
+  // LLM providers: Claude when ANTHROPIC_API_KEY is set, otherwise Ollama.
+  ANTHROPIC_API_KEY: z.string().optional(),
   OLLAMA_BASE_URL: z.string().optional(), // e.g. http://localhost:11434
   OLLAMA_MODEL: z.string().optional(),    // e.g. llama3.2
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -35,9 +38,7 @@ const envSchema = z.object({
   SLACK_CLIENT_ID: z.string().optional(),
   SLACK_CLIENT_SECRET: z.string().optional(),
   SLACK_REDIRECT_URI: z.string().optional(),
-  ENABLE_CRM_AGENT: z.coerce.boolean().default(false),
-  ENABLE_NEWS_AGENT: z.coerce.boolean().default(true),
-  HUBSPOT_API_KEY: z.string().optional(),
+  ENABLE_NEWS_AGENT: envFlag(true),
   AWS_S3_BUCKET: z.string().optional(),
   AWS_REGION: z.string().default("us-east-1"),
   AWS_ACCESS_KEY_ID: z.string().optional(),
@@ -81,6 +82,9 @@ if (parsed.data.NODE_ENV === "production") {
   }
   if (parsed.data.AUTH_DEV_LOG_VERIFICATION_LINK || parsed.data.AUTH_DEV_RETURN_VERIFICATION_TOKEN) {
     throw new Error("Invalid environment configuration:\nDisable AUTH_DEV_* flags in production");
+  }
+  if (!resolveLlmProvider(parsed.data)) {
+    throw new Error("Invalid environment configuration:\nSet ANTHROPIC_API_KEY (or OLLAMA_BASE_URL) in production");
   }
 }
 

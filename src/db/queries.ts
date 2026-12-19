@@ -440,6 +440,33 @@ export async function canSendAlertNow(userId: string): Promise<boolean> {
   return result.rows[0]?.can_send ?? true;
 }
 
+const ALERT_REPEAT_DAYS = 7;
+
+/** Returns the keys this user has not been alerted about recently. */
+export async function filterNewAlertKeys(userId: string, keys: string[]): Promise<string[]> {
+  if (keys.length === 0) return [];
+  const result = await pool.query<{ item_key: string }>(
+    `SELECT item_key
+     FROM alerted_items
+     WHERE user_id = $1
+       AND item_key = ANY($2::text[])
+       AND alerted_at > NOW() - make_interval(days => $3)`,
+    [userId, keys, ALERT_REPEAT_DAYS]
+  );
+  const alerted = new Set(result.rows.map((row) => row.item_key));
+  return keys.filter((key) => !alerted.has(key));
+}
+
+export async function markItemsAlerted(userId: string, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await pool.query(
+    `INSERT INTO alerted_items (user_id, item_key)
+     SELECT $1, key FROM unnest($2::text[]) AS key
+     ON CONFLICT (user_id, item_key) DO UPDATE SET alerted_at = NOW()`,
+    [userId, [...new Set(keys)]]
+  );
+}
+
 export async function upsertIntegration(input: IntegrationUpsertInput): Promise<void> {
   await pool.query(
     `INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, status, last_error, updated_at)

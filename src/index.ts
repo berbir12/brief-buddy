@@ -128,7 +128,7 @@ async function bootstrap(): Promise<void> {
   if (env.NODE_ENV === "production") {
     const frontendDir = path.join(process.cwd(), "frontend", "dist");
     app.use(express.static(frontendDir));
-    app.get("*", (req, res, next) => {
+    app.get("/{*path}", (req, res, next) => {
       if (req.path.startsWith("/api")) return next();
       res.sendFile(path.join(frontendDir, "index.html"));
     });
