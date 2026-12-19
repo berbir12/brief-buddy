@@ -39,6 +39,23 @@ export interface CrmDeal {
   companyDomains: string[];
 }
 
+export type EmailSignal = "risk" | "buying_signal" | "needs_reply" | "fyi";
+
+export interface DealEmail extends EmailInsight {
+  signal: EmailSignal;
+  /** One line saying why the email got this signal. */
+  reason: string;
+}
+
+/** An open deal with everything worth saying about it today. */
+export interface DealBrief {
+  deal: CrmDeal;
+  emails: DealEmail[];
+  meetings: CalendarEvent[];
+  goingCold: boolean;
+  closingSoon: boolean;
+}
+
 export interface NewsHeadline {
   headline: string;
   summary: string;
@@ -57,10 +74,12 @@ export interface ScoredItem {
 export interface BriefingPayload {
   date: string;
   mode: "morning" | "evening" | "weekly" | "alert";
+  deals: DealBrief[];
+  /** Emails that do not belong to a deal. */
   emails: EmailInsight[];
+  /** Meetings that do not belong to a deal. */
   calendar: CalendarEvent[];
   slack: SlackMessage[];
-  crmDeals: CrmDeal[];
   news: NewsHeadline[];
   scoredItems: ScoredItem[];
   failures: string[];

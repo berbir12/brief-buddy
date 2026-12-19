@@ -330,6 +330,18 @@ export async function getUserEmail(userId: string): Promise<string | null> {
   return result.rows[0]?.email ?? null;
 }
 
+/** The rep's own addresses: their account here and the Google and HubSpot users they connected. */
+export async function getOwnEmails(userId: string): Promise<string[]> {
+  const result = await pool.query<{ email: string }>(
+    `SELECT email FROM users WHERE id = $1
+     UNION
+     SELECT account_meta->>'userEmail' FROM integrations
+     WHERE user_id = $1 AND account_meta->>'userEmail' IS NOT NULL`,
+    [userId]
+  );
+  return result.rows.map((row) => row.email);
+}
+
 export async function listUserIds(): Promise<string[]> {
   const result = await pool.query<{ id: string }>("SELECT id FROM users");
   return result.rows.map((r) => r.id);
