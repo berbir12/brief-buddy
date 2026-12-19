@@ -5,6 +5,22 @@ import { withTimeout } from "../utils/timeouts";
 
 const STAGES = new Set(["proposal sent", "negotiation", "closing"]);
 
+/** HubSpot returns ISO 8601 strings, but older data and some endpoints use epoch milliseconds. */
+export function parseHubspotDate(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const time = /^\d+$/.test(value) ? Number(value) : Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+/** Whole days since the first usable date; 0 when none of them can be read. */
+export function daysSince(values: Array<string | null | undefined>, now = Date.now()): number {
+  for (const value of values) {
+    const time = parseHubspotDate(value);
+    if (time !== null) return Math.max(0, Math.floor((now - time) / (24 * 60 * 60 * 1000)));
+  }
+  return 0;
+}
+
 export async function fetchCrmDeals(userId: string): Promise<CrmDeal[]> {
   const crmIntegration = await getIntegrationToken(userId, "crm");
   if (!crmIntegration) return [];
@@ -38,9 +54,10 @@ export async function fetchCrmDeals(userId: string): Promise<CrmDeal[]> {
             const rawStage = deal.properties?.dealstage ?? "";
             const stage = (stageMap.get(rawStage) ?? rawStage).toLowerCase();
             const value = Number(deal.properties?.amount ?? 0);
-            const lastActivity = Number(deal.properties?.hs_lastactivitydate ?? deal.properties?.hs_lastmodifieddate ?? now);
-            const safeLastActivity = Number.isFinite(lastActivity) ? lastActivity : now;
-            const daysSinceActivity = Math.floor((now - safeLastActivity) / (1000 * 60 * 60 * 24));
+            const daysSinceActivity = daysSince(
+              [deal.properties?.hs_lastactivitydate, deal.properties?.hs_lastmodifieddate],
+              now
+            );
             return {
               id: deal.id,
               dealName: deal.properties?.dealname ?? "Unnamed deal",

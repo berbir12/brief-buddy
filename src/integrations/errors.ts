@@ -20,7 +20,7 @@ export function normalizeIntegrationError(provider: Provider, error: unknown): {
     return { message: "Google sync failed. Please retry.", requiresReconnect: false };
   }
 
-  if (/invalid_auth|not_authed|token_revoked|account_inactive|missing_scope/.test(lower)) {
+  if (/invalid_auth|not_authed|token_revoked|token_expired|account_inactive|missing_scope/.test(lower)) {
     return { message: "Slack connection is invalid or missing scopes. Reconnect Slack.", requiresReconnect: true };
   }
   if (/401|403|unauthorized|forbidden/.test(lower)) {
