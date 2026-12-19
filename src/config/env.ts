@@ -42,6 +42,11 @@ const envSchema = z.object({
   HUBSPOT_CLIENT_ID: z.string().optional(),
   HUBSPOT_CLIENT_SECRET: z.string().optional(),
   HUBSPOT_REDIRECT_URI: z.string().optional(),
+  // The rep's own company domains: never treated as a client's.
+  INTERNAL_EMAIL_DOMAINS: z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((domain) => domain.trim()).filter(Boolean)),
   ENABLE_NEWS_AGENT: envFlag(true),
   AWS_S3_BUCKET: z.string().optional(),
   AWS_REGION: z.string().default("us-east-1"),
