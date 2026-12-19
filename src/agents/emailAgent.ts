@@ -95,6 +95,7 @@ export async function fetchEmailInsights(userId: string): Promise<EmailInsight[]
           const urgencyScore = calcUrgencyScore(sender, subject, summary);
 
           insights.push({
+            id: msg.id ?? "",
             sender,
             subject: subject || "(No subject)",
             summary,

@@ -10,6 +10,8 @@ import {
   getUserProfile,
   getUserSettings,
   canSendAlertNow,
+  filterNewAlertKeys,
+  markItemsAlerted,
   updateBriefingDeliveryStatus
 } from "../db/queries";
 import { scorePriorities } from "../tasks/priorityScorer";
@@ -40,19 +42,36 @@ export async function runBriefingPipeline(
   const profile = await getUserProfile(userId);
   const failures: string[] = [];
 
-  const [emails, calendar, slack, crmDeals, news] = await Promise.all([
-    withFallback(
-      async () => fetchEmailInsights(userId),
-      [],
-      "email-agent"
-    ).then((data) => data),
+  // Only emails and deals can be critical, so fetch those first. The urgency watcher
+  // runs every 15 minutes for every user and must stop here when nothing new is urgent,
+  // before the remaining fetches and the model calls.
+  const [emails, crmDeals] = await Promise.all([
+    withFallback(() => fetchEmailInsights(userId), [], "email-agent"),
+    withFallback(() => fetchCrmDeals(userId), [], "crm-agent")
+  ]);
+
+  let newAlertKeys: string[] = [];
+  if (mode === "alert") {
+    const criticalKeys = scorePriorities({ emails, crmDeals, calendar: [], slack: [] }, settings.dealValueThreshold, 3)
+      .filter((item) => item.priority === "CRITICAL")
+      .flatMap((item) => (item.key ? [item.key] : []));
+    newAlertKeys = await filterNewAlertKeys(userId, criticalKeys);
+    if (newAlertKeys.length === 0) {
+      return {
+        briefingId: "no-critical-items",
+        script: "No new critical items found.",
+        audioUrl: null
+      };
+    }
+  }
+
+  const [calendar, slack, news] = await Promise.all([
     withFallback(
       async () => fetchCalendarEvents(userId, mode === "evening" ? "evening" : "morning"),
       [],
       "calendar-agent"
     ),
     withFallback(() => fetchSlackMessages(userId), [], "slack-agent"),
-    withFallback(() => fetchCrmDeals(userId), [], "crm-agent"),
     env.ENABLE_NEWS_AGENT
       ? withFallback(() => fetchIndustryNews(settings.newsKeywords, settings.newsFeeds), [], "news-agent")
       : Promise.resolve([])
@@ -61,16 +80,9 @@ export async function runBriefingPipeline(
   if (emails.length === 0) failures.push("Email source unavailable or empty.");
   if (calendar.length === 0) failures.push("Calendar source unavailable or empty.");
 
-  await withFallback(() => extractAndStoreTasks(userId, emails, slack), 0, "extract-and-store-tasks");
+  await withFallback(() => extractAndStoreTasks(userId, emails, slack), 0, "extract-and-store-tasks", 30_000);
 
   const scoredItems = scorePriorities({ emails, calendar, slack, crmDeals }, settings.dealValueThreshold, 3);
-  if (mode === "alert" && !scoredItems.some((item) => item.priority === "CRITICAL")) {
-    return {
-      briefingId: "no-critical-items",
-      script: "No critical items found.",
-      audioUrl: null
-    };
-  }
 
   const payload: BriefingPayload = {
     date: dayjs().format("dddd, MMMM D"),
@@ -93,6 +105,7 @@ export async function runBriefingPipeline(
     script,
     audioUrl: audioUrl ?? undefined
   });
+  await markItemsAlerted(userId, newAlertKeys);
 
   const topTasks = await getTopOpenTasks(userId, 3);
   if (profile?.phone) {

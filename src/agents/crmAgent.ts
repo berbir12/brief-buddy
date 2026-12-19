@@ -1,6 +1,5 @@
 import { Client } from "@hubspot/api-client";
 import { CrmDeal } from "../types/briefing";
-import { env } from "../config/env";
 import { getIntegrationToken } from "../integrations/tokens";
 import { withTimeout } from "../utils/timeouts";
 
@@ -8,14 +7,12 @@ const STAGES = new Set(["proposal sent", "negotiation", "closing"]);
 
 export async function fetchCrmDeals(userId: string): Promise<CrmDeal[]> {
   const crmIntegration = await getIntegrationToken(userId, "crm");
-  const accessToken = crmIntegration?.access_token ?? env.HUBSPOT_API_KEY;
-  if (!accessToken) return [];
-  if (!env.ENABLE_CRM_AGENT && !crmIntegration) return [];
+  if (!crmIntegration) return [];
 
   try {
     return await withTimeout(
       (async () => {
-        const client = new Client({ accessToken });
+        const client = new Client({ accessToken: crmIntegration.access_token });
 
         const pipelineResponse = await client.crm.pipelines.pipelinesApi.getAll("deals");
         const stageMap = new Map<string, string>();
@@ -45,6 +42,7 @@ export async function fetchCrmDeals(userId: string): Promise<CrmDeal[]> {
             const safeLastActivity = Number.isFinite(lastActivity) ? lastActivity : now;
             const daysSinceActivity = Math.floor((now - safeLastActivity) / (1000 * 60 * 60 * 24));
             return {
+              id: deal.id,
               dealName: deal.properties?.dealname ?? "Unnamed deal",
               stage,
               value,

@@ -1,6 +1,7 @@
 export type PriorityTier = "CRITICAL" | "HIGH" | "NORMAL" | "FYI";
 
 export interface EmailInsight {
+  id: string;
   sender: string;
   subject: string;
   summary: string;
@@ -24,6 +25,7 @@ export interface SlackMessage {
 }
 
 export interface CrmDeal {
+  id: string;
   dealName: string;
   stage: string;
   value: number;
@@ -42,6 +44,8 @@ export interface ScoredItem {
   priority: PriorityTier;
   score: number;
   detail: string;
+  /** Stable id of the source item, used to avoid alerting twice about it. */
+  key?: string;
 }
 
 export interface BriefingPayload {

@@ -14,7 +14,8 @@ function emailToScore(email: EmailInsight): ScoredItem {
     source: "email",
     priority,
     score: email.urgencyScore,
-    detail: `${email.sender}: ${email.subject}`
+    detail: `${email.sender}: ${email.subject}`,
+    key: `email:${email.id}`
   };
 }
 
@@ -25,7 +26,8 @@ function crmToScore(deal: CrmDeal, valueThreshold: number, staleDays: number): S
     source: "crm",
     priority: isCritical ? "CRITICAL" : score >= 7 ? "HIGH" : "NORMAL",
     score,
-    detail: `${deal.dealName} (${deal.stage})`
+    detail: `${deal.dealName} (${deal.stage})`,
+    key: `crm:${deal.id}`
   };
 }
 
