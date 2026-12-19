@@ -28,9 +28,15 @@ export interface CrmDeal {
   id: string;
   dealName: string;
   stage: string;
+  /** Between 0 and 1, or null when the pipeline does not define it. */
+  stageProbability: number | null;
   value: number;
-  contactName: string;
+  closeDate: string | null;
   daysSinceActivity: number;
+  contacts: Array<{ name: string; email: string | null }>;
+  contactName: string;
+  companyName: string | null;
+  companyDomains: string[];
 }
 
 export interface NewsHeadline {

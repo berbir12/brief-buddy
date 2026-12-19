@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import { fetchCalendarEvents } from "./calendarAgent";
-import { fetchCrmDeals } from "./crmAgent";
+import { CRM_TIMEOUT_MS, fetchCrmDeals } from "./crmAgent";
 import { fetchEmailInsights } from "./emailAgent";
 import { fetchIndustryNews } from "./newsAgent";
 import { fetchSlackMessages } from "./slackAgent";
@@ -62,7 +62,7 @@ export async function runBriefingPipeline(
   // before the remaining fetches and the model calls.
   const [emails, crmDeals] = await Promise.all([
     withFallback(() => deps.fetchEmailInsights(userId), [], "email-agent"),
-    withFallback(() => deps.fetchCrmDeals(userId), [], "crm-agent")
+    withFallback(() => deps.fetchCrmDeals(userId), [], "crm-agent", CRM_TIMEOUT_MS + 1_000)
   ]);
 
   let newAlertKeys: string[] = [];
