@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
+import { ChevronDown } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import {
   connectCrmIntegration,
@@ -15,9 +18,12 @@ import {
   updateProfileSettings,
   updateSettings
 } from "@/lib/api";
+import { readOAuthResult } from "@/lib/oauthResult";
 import { useAuth } from "@/contexts/AuthContext";
 
 const tabs = ["Briefing Schedule", "Voice", "Integrations", "Urgency Rules", "Operations"];
+
+const INTEGRATIONS_TAB = tabs.indexOf("Integrations");
 
 const voices = ["Rachel (Default)", "Marcus (Deep)", "Sofia (Warm)", "Alex (Neutral)"];
 
@@ -29,7 +35,10 @@ function formatLastSync(lastSyncedAt: string | null): string | null {
 }
 
 const SettingsPage = () => {
-  const [activeTab, setActiveTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Google, Slack and HubSpot send the user back here with the outcome in the query string.
+  const [oauthResult] = useState(() => readOAuthResult(searchParams.toString()));
+  const [activeTab, setActiveTab] = useState(oauthResult ? INTEGRATIONS_TAB : 0);
   const [morningTime, setMorningTime] = useState("07:00");
   const [eveningTime, setEveningTime] = useState("18:00");
   const [selectedVoice, setSelectedVoice] = useState(0);
@@ -46,8 +55,12 @@ const SettingsPage = () => {
   const [connectingProvider, setConnectingProvider] = useState<"google" | "slack" | "crm" | null>(null);
   const [disconnectingProvider, setDisconnectingProvider] = useState<"google" | "slack" | "crm" | null>(null);
   const [testingProvider, setTestingProvider] = useState<"google" | "slack" | "crm" | "news" | null>(null);
-  const [integrationError, setIntegrationError] = useState<string | null>(null);
-  const [integrationInfo, setIntegrationInfo] = useState<string | null>(null);
+  const [integrationError, setIntegrationError] = useState<string | null>(
+    oauthResult && !oauthResult.connected ? oauthResult.message : null
+  );
+  const [integrationInfo, setIntegrationInfo] = useState<string | null>(
+    oauthResult?.connected ? oauthResult.message : null
+  );
   const [verificationInfo, setVerificationInfo] = useState<string | null>(null);
   const [phoneInfo, setPhoneInfo] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
@@ -81,6 +94,11 @@ const SettingsPage = () => {
     queryFn: () => getBriefingJobEvents(15),
     refetchInterval: 60_000,
   });
+
+  useEffect(() => {
+    // Otherwise a reload would show the message again.
+    if (oauthResult) setSearchParams({}, { replace: true });
+  }, [oauthResult, setSearchParams]);
 
   useEffect(() => {
     if (settings) {
@@ -189,10 +207,10 @@ const SettingsPage = () => {
     },
   ];
 
-  const connectIntegration = async (provider: "google" | "slack") => {
+  const connectIntegration = async (provider: "google" | "slack" | "hubspot") => {
     setIntegrationError(null);
     setIntegrationInfo(null);
-    setConnectingProvider(provider);
+    setConnectingProvider(provider === "hubspot" ? "crm" : provider);
     try {
       const { url } = await getOAuthStartUrl(provider);
       window.location.assign(url);
@@ -446,13 +464,13 @@ const SettingsPage = () => {
           </>
         )}
 
-        {activeTab === 2 && (
+        {activeTab === INTEGRATIONS_TAB && (
           <div className="space-y-3">
             {!emailVerified && (
               <div className="card-surface p-4">
                 <p className="text-sm font-medium text-foreground">Verify your email to connect integrations</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Google and Slack connections are blocked until your account email is verified.
+                  Google, Slack and HubSpot connections are blocked until your account email is verified.
                 </p>
                 <button
                   onClick={() => void handleResendVerification()}
@@ -550,6 +568,13 @@ const SettingsPage = () => {
                   )}
                   {item.provider === "crm" && (
                     <>
+                      <button
+                        onClick={() => connectIntegration("hubspot")}
+                        disabled={connectingProvider === "crm" || !emailVerified}
+                        className="text-xs font-medium px-3 py-1 rounded-full bg-accent text-accent-foreground hover:brightness-110 disabled:opacity-60"
+                      >
+                        {item.status?.requiresReconnect || !item.status?.connected ? "Connect" : "Reconnect"}
+                      </button>
                       {item.status?.connected ? (
                         <>
                           <button
@@ -567,11 +592,7 @@ const SettingsPage = () => {
                             Test
                           </button>
                         </>
-                      ) : (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted/10 text-muted-foreground border border-border">
-                          Enter token below
-                        </span>
-                      )}
+                      ) : null}
                     </>
                   )}
                   {item.provider === "news" && (
@@ -586,28 +607,34 @@ const SettingsPage = () => {
                 </div>
               </div>
             ))}
-            <div className="card-surface p-4 space-y-3">
-              <p className="text-sm font-medium text-foreground">HubSpot Private App Token</p>
-              <p className="text-xs text-muted-foreground">
-                Paste a HubSpot private app access token to enable CRM deal summaries.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="password"
-                  value={crmApiKey}
-                  onChange={(e) => setCrmApiKey(e.target.value)}
-                  placeholder="pat-na1-xxxxxxxx..."
-                  className="flex-1 bg-secondary border border-border rounded-lg px-3 py-2 text-sm text-foreground"
-                />
-                <button
-                  onClick={() => void handleConnectCrm()}
-                  disabled={connectingProvider === "crm" || crmApiKey.trim().length < 20}
-                  className="text-xs font-medium px-3 py-2 rounded-lg bg-accent text-accent-foreground hover:brightness-110 disabled:opacity-60"
-                >
-                  Connect HubSpot
-                </button>
-              </div>
-            </div>
+            <Collapsible className="card-surface p-4">
+              <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium text-foreground">
+                Advanced: HubSpot private app token
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3 pt-3">
+                <p className="text-xs text-muted-foreground">
+                  Only needed if you cannot use Connect above. A private token does not say who you are, so briefings
+                  cover every open deal in the portal, not just yours.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    value={crmApiKey}
+                    onChange={(e) => setCrmApiKey(e.target.value)}
+                    placeholder="pat-na1-xxxxxxxx..."
+                    className="flex-1 bg-secondary border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+                  />
+                  <button
+                    onClick={() => void handleConnectCrm()}
+                    disabled={connectingProvider === "crm" || crmApiKey.trim().length < 20}
+                    className="text-xs font-medium px-3 py-2 rounded-lg bg-accent text-accent-foreground hover:brightness-110 disabled:opacity-60"
+                  >
+                    Connect HubSpot
+                  </button>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
             <div className="card-surface p-4 space-y-3">
               <p className="text-sm font-medium text-foreground">RSS Feed URLs</p>
               <p className="text-xs text-muted-foreground">One feed URL per line. Used by the News integration.</p>

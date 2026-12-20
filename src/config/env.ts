@@ -30,6 +30,7 @@ const envSchema = z.object({
   TWILIO_PHONE_NUMBER: z.string().optional(),
   // LLM providers: Claude when ANTHROPIC_API_KEY is set, otherwise Ollama.
   ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default("").transform((value) => value.trim() || "claude-haiku-5-5"),
   OLLAMA_BASE_URL: z.string().optional(), // e.g. http://localhost:11434
   OLLAMA_MODEL: z.string().optional(),    // e.g. llama3.2
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -38,7 +39,17 @@ const envSchema = z.object({
   SLACK_CLIENT_ID: z.string().optional(),
   SLACK_CLIENT_SECRET: z.string().optional(),
   SLACK_REDIRECT_URI: z.string().optional(),
-  ENABLE_NEWS_AGENT: envFlag(true),
+  HUBSPOT_CLIENT_ID: z.string().optional(),
+  HUBSPOT_CLIENT_SECRET: z.string().optional(),
+  HUBSPOT_REDIRECT_URI: z.string().optional(),
+  // The rep's own company domains: never treated as a client's.
+  INTERNAL_EMAIL_DOMAINS: z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((domain) => domain.trim()).filter(Boolean)),
+  // Days without activity before a deal counts as going cold.
+  DEAL_STALE_DAYS: z.coerce.number().int().positive().default(7),
+  ENABLE_NEWS_AGENT: envFlag(false),
   AWS_S3_BUCKET: z.string().optional(),
   AWS_REGION: z.string().default("us-east-1"),
   AWS_ACCESS_KEY_ID: z.string().optional(),
@@ -79,6 +90,9 @@ if (parsed.data.NODE_ENV === "production") {
   }
   if (!parsed.data.SLACK_REDIRECT_URI || !isHttpsUrl(parsed.data.SLACK_REDIRECT_URI)) {
     throw new Error("Invalid environment configuration:\nSLACK_REDIRECT_URI must use https in production");
+  }
+  if (parsed.data.HUBSPOT_CLIENT_ID && !isHttpsUrl(parsed.data.HUBSPOT_REDIRECT_URI)) {
+    throw new Error("Invalid environment configuration:\nHUBSPOT_REDIRECT_URI must use https in production");
   }
   if (parsed.data.AUTH_DEV_LOG_VERIFICATION_LINK || parsed.data.AUTH_DEV_RETURN_VERIFICATION_TOKEN) {
     throw new Error("Invalid environment configuration:\nDisable AUTH_DEV_* flags in production");

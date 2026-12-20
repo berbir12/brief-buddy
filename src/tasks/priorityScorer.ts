@@ -2,11 +2,18 @@ import dayjs from "dayjs";
 import {
   BriefingPayload,
   CalendarEvent,
-  CrmDeal,
+  DealBrief,
   EmailInsight,
   ScoredItem,
   SlackMessage
 } from "../types/briefing";
+
+const EMAIL_SIGNAL_SCORES = {
+  risk: ["HIGH", 8],
+  buying_signal: ["HIGH", 7],
+  needs_reply: ["NORMAL", 5],
+  fyi: ["FYI", 1]
+} as const;
 
 function emailToScore(email: EmailInsight): ScoredItem {
   const priority = email.urgencyScore >= 8 ? "CRITICAL" : email.urgencyScore >= 6 ? "HIGH" : email.urgencyScore >= 3 ? "NORMAL" : "FYI";
@@ -19,16 +26,46 @@ function emailToScore(email: EmailInsight): ScoredItem {
   };
 }
 
-function crmToScore(deal: CrmDeal, valueThreshold: number, staleDays: number): ScoredItem {
-  const isCritical = deal.daysSinceActivity > staleDays && deal.value > valueThreshold;
-  const score = isCritical ? 10 : Math.min(9, Math.floor(deal.value / 5000) + (deal.daysSinceActivity > staleDays ? 2 : 0));
-  return {
-    source: "crm",
-    priority: isCritical ? "CRITICAL" : score >= 7 ? "HIGH" : "NORMAL",
-    score,
-    detail: `${deal.dealName} (${deal.stage})`,
-    key: `crm:${deal.id}`
-  };
+function dealToScores({ deal, emails, meetings, goingCold, closingSoon }: DealBrief, valueThreshold: number): ScoredItem[] {
+  const name = `${deal.dealName} (${deal.stage})`;
+  const scores = emails.map((email): ScoredItem => {
+    const isCritical = email.signal === "risk" && deal.value >= valueThreshold;
+    const [priority, score] = isCritical ? (["CRITICAL", 10] as const) : EMAIL_SIGNAL_SCORES[email.signal];
+    return { source: "email", priority, score, detail: `${name}: ${email.reason}`, key: `deal-email:${email.id}` };
+  });
+  for (const meeting of meetings) {
+    scores.push({ source: "calendar", priority: "HIGH", score: 8, detail: `${name}: meeting "${meeting.title}"` });
+  }
+  if (goingCold) {
+    scores.push({
+      source: "crm",
+      priority: "CRITICAL",
+      score: 10,
+      detail: `${name}: no activity for ${deal.daysSinceActivity} days`,
+      key: `crm:${deal.id}`
+    });
+  } else if (closingSoon) {
+    const score = Math.min(9, Math.floor(deal.value / 5000));
+    scores.push({
+      source: "crm",
+      priority: score >= 7 ? "HIGH" : "NORMAL",
+      score,
+      detail: `${name}: close date is near`,
+      key: `crm:${deal.id}`
+    });
+  }
+  return scores;
+}
+
+/** An email can belong to several deals. Keeps the first, so sort by score before calling this. */
+function dropRepeatedKeys(items: ScoredItem[]): ScoredItem[] {
+  const seen = new Set<string>();
+  return items.filter(({ key }) => {
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function calendarToScore(events: CalendarEvent[]): ScoredItem[] {
@@ -71,16 +108,15 @@ function slackToScore(msg: SlackMessage): ScoredItem {
 }
 
 export function scorePriorities(
-  data: Pick<BriefingPayload, "emails" | "calendar" | "slack" | "crmDeals">,
-  valueThreshold = 10000,
-  staleDays = 3
+  data: Pick<BriefingPayload, "deals" | "emails" | "calendar" | "slack">,
+  valueThreshold = 10000
 ): ScoredItem[] {
   const scored: ScoredItem[] = [
     ...data.emails.map(emailToScore),
     ...data.slack.map(slackToScore),
-    ...data.crmDeals.map((deal) => crmToScore(deal, valueThreshold, staleDays)),
+    ...data.deals.flatMap((brief) => dealToScores(brief, valueThreshold)),
     ...calendarToScore(data.calendar)
   ];
 
-  return scored.sort((a, b) => b.score - a.score);
+  return dropRepeatedKeys(scored.sort((a, b) => b.score - a.score));
 }

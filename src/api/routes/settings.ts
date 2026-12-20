@@ -1,11 +1,12 @@
 import { Router } from "express";
-import { Client as HubspotClient } from "@hubspot/api-client";
 import { google } from "googleapis";
 import { WebClient } from "@slack/web-api";
 import { z } from "zod";
 import { disconnectIntegration, getIntegrationsStatus, getUserSettings, pool, upsertIntegration } from "../../db/queries";
 import { fetchIndustryNews } from "../../agents/newsAgent";
-import { getIntegrationToken, refreshGoogleTokenIfNeeded } from "../../integrations/tokens";
+import { loadOpenDeals, MAX_OPEN_DEALS } from "../../agents/crmAgent";
+import { createHubspotClient } from "../../integrations/hubspotClient";
+import { getHubspotAccess, getIntegrationToken, refreshGoogleTokenIfNeeded } from "../../integrations/tokens";
 import { AuthenticatedRequest, requireAuth, requireVerifiedAuth } from "../middleware/auth";
 import { registerSchedulesForUser } from "../../scheduler/registerUserSchedules";
 
@@ -134,14 +135,20 @@ settingsRouter.post("/integrations/:provider/test", async (req: AuthenticatedReq
     }
 
     if (provider === "crm") {
-      const token = await getIntegrationToken(userId, "crm");
-      if (!token) {
-        res.status(400).json({ ok: false, provider, message: "HubSpot is not connected." });
+      const access = await getHubspotAccess(userId);
+      if (!access) {
+        res.status(400).json({ ok: false, provider, message: "HubSpot is not connected or needs reconnect." });
         return;
       }
-      const client = new HubspotClient({ accessToken: token.access_token });
-      await client.crm.contacts.basicApi.getPage(1);
-      res.json({ ok: true, provider, message: "HubSpot connection is healthy." });
+      const deals = await loadOpenDeals(createHubspotClient(access.accessToken), access.ownerId);
+      const count = deals.length >= MAX_OPEN_DEALS ? `at least ${deals.length}` : String(deals.length);
+      const scope = access.ownerId ? "assigned to you" : "across the whole HubSpot account, not only yours";
+      res.json({
+        ok: true,
+        provider,
+        message: `HubSpot connection is healthy. Found ${count} open ${deals.length === 1 ? "deal" : "deals"} ${scope}.`,
+        fetchedCount: deals.length
+      });
       return;
     }
 

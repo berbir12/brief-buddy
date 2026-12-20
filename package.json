@@ -20,7 +20,6 @@
     "@anthropic-ai/sdk": "^1.23.0",
     "@aws-sdk/client-s3": "^3.1009.0",
     "@aws-sdk/s3-request-presigner": "^3.1009.0",
-    "@hubspot/api-client": "^13.4.0",
     "@slack/web-api": "^7.15.0",
     "axios": "^1.13.6",
     "bullmq": "^5.71.0",

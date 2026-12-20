@@ -64,6 +64,7 @@ export interface IntegrationUpsertInput {
   accessToken: string;
   refreshToken?: string | null;
   expiresAt?: Date | null;
+  accountMeta?: object;
 }
 
 export interface IntegrationStatusRow {
@@ -329,6 +330,18 @@ export async function getUserEmail(userId: string): Promise<string | null> {
   return result.rows[0]?.email ?? null;
 }
 
+/** The rep's own addresses: their account here and the Google and HubSpot users they connected. */
+export async function getOwnEmails(userId: string): Promise<string[]> {
+  const result = await pool.query<{ email: string }>(
+    `SELECT email FROM users WHERE id = $1
+     UNION
+     SELECT account_meta->>'userEmail' FROM integrations
+     WHERE user_id = $1 AND account_meta->>'userEmail' IS NOT NULL`,
+    [userId]
+  );
+  return result.rows.map((row) => row.email);
+}
+
 export async function listUserIds(): Promise<string[]> {
   const result = await pool.query<{ id: string }>("SELECT id FROM users");
   return result.rows.map((r) => r.id);
@@ -399,8 +412,10 @@ export async function getIntegrationsStatus(userId: string): Promise<Integration
     expires_at: Date | null;
     last_error: string | null;
     last_synced_at: Date | null;
+    has_refresh_token: boolean;
   }>(
-    `SELECT provider, status, expires_at, last_error, last_synced_at
+    `SELECT provider, status, expires_at, last_error, last_synced_at,
+            refresh_token IS NOT NULL AS has_refresh_token
      FROM integrations
      WHERE user_id = $1`,
     [userId]
@@ -411,7 +426,8 @@ export async function getIntegrationsStatus(userId: string): Promise<Integration
       status: row.status,
       expiresAt: row.expires_at,
       lastError: row.last_error,
-      lastSyncedAt: row.last_synced_at
+      lastSyncedAt: row.last_synced_at,
+      hasRefreshToken: row.has_refresh_token
     })),
     SUPPORTED_INTEGRATION_PROVIDERS
   );
@@ -426,6 +442,7 @@ export async function disconnectIntegration(userId: string, provider: (typeof SU
   return (result.rowCount ?? 0) > 0;
 }
 
+/** At most one alert an hour. Failed deliveries do not count, so the next watcher run retries them. */
 export async function canSendAlertNow(userId: string): Promise<boolean> {
   const result = await pool.query<{ can_send: boolean }>(
     `SELECT NOT EXISTS (
@@ -433,6 +450,7 @@ export async function canSendAlertNow(userId: string): Promise<boolean> {
        FROM briefings
        WHERE user_id = $1
          AND mode = 'alert'
+         AND delivery_status <> 'failed'
          AND created_at > NOW() - INTERVAL '1 hour'
      ) AS can_send`,
     [userId]
@@ -469,13 +487,18 @@ export async function markItemsAlerted(userId: string, keys: string[]): Promise<
 
 export async function upsertIntegration(input: IntegrationUpsertInput): Promise<void> {
   await pool.query(
-    `INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, status, last_error, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'connected', NULL, NOW())
+    `INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, account_meta, status, last_error, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'connected', NULL, NOW())
      ON CONFLICT (user_id, provider)
      DO UPDATE
         SET access_token = EXCLUDED.access_token,
-            refresh_token = COALESCE(EXCLUDED.refresh_token, integrations.refresh_token),
+            -- Google leaves the refresh token out when it has not changed. For the others, none means none.
+            refresh_token = CASE
+              WHEN EXCLUDED.provider = 'google' THEN COALESCE(EXCLUDED.refresh_token, integrations.refresh_token)
+              ELSE EXCLUDED.refresh_token
+            END,
             expires_at = EXCLUDED.expires_at,
+            account_meta = EXCLUDED.account_meta,
             status = 'connected',
             last_error = NULL,
             updated_at = NOW()`,
@@ -485,7 +508,8 @@ export async function upsertIntegration(input: IntegrationUpsertInput): Promise<
       input.provider,
       input.accessToken,
       input.refreshToken ?? null,
-      input.expiresAt ?? null
+      input.expiresAt ?? null,
+      input.accountMeta ?? {}
     ]
   );
 }

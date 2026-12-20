@@ -108,7 +108,7 @@ export function verifyEmailToken(token: string): Promise<{ verified: boolean }> 
   });
 }
 
-export function getOAuthStartUrl(provider: "google" | "slack"): Promise<{ url: string }> {
+export function getOAuthStartUrl(provider: "google" | "slack" | "hubspot"): Promise<{ url: string }> {
   return api<{ url: string }>(`/api/auth/${provider}/start`);
 }
 

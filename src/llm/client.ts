@@ -5,7 +5,10 @@ import { z } from "zod";
 import { env } from "../config/env";
 import { resolveLlmProvider } from "./provider";
 
-const ANTHROPIC_MODEL = "claude-opus-5-5";
+// Haiku can answer without thinking. Other current models always think, and thinking
+// counts towards max_tokens, so they need room on top of the reply itself.
+const THINKING_OPTIONAL = env.ANTHROPIC_MODEL === "claude-haiku-5-5";
+const THINKING_ALLOWANCE_TOKENS = 4000;
 
 const provider = resolveLlmProvider(env);
 const anthropic = provider === "anthropic" ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 }) : null;
@@ -14,12 +17,15 @@ interface LlmRequest {
   system: string;
   prompt: string;
   timeoutMs: number;
+  /** Upper bound for the length of the reply. */
+  maxTokens: number;
 }
 
 function anthropicParams(request: LlmRequest) {
   return {
-    model: ANTHROPIC_MODEL,
-    max_tokens: 16000,
+    model: env.ANTHROPIC_MODEL,
+    max_tokens: THINKING_OPTIONAL ? request.maxTokens : request.maxTokens + THINKING_ALLOWANCE_TOKENS,
+    ...(THINKING_OPTIONAL ? { thinking: { type: "disabled" as const } } : {}),
     system: request.system,
     messages: [{ role: "user" as const, content: request.prompt }],
     // If a safety classifier declines, the API retries on a suitable model.
